@@ -187,7 +187,7 @@ for (const rel of ["index.html", "brand/index.html"]) {
     if (!html.includes(ownEnv)) defects.push(`${rel}: missing ${mode} env snippet`);
     if (html.includes(otherEnv)) defects.push(`${rel}: has the other mode's env snippet`);
     if (!html.includes(RUM_ENV_USAGE)) defects.push(`${rel}: RUM env is not wired into init`);
-    if (html.includes("slow_frame")) defects.push(`${rel}: page carries the frame sampler`);
+    if (html.includes("shallot-rum-")) defects.push(`${rel}: page carries the frame sampler`);
     const marker = html.indexOf(RUM_INJECTION_MARKER);
     const script = html.slice(marker).match(/<script>([\s\S]*?)<\/script>/)?.[1];
     if (!script) defects.push(`${rel}: missing inline RUM init`);

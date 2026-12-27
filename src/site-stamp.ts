@@ -58,7 +58,6 @@ const BUILDER_FILES = [
     "src/rum-config.ts",
     "src/rum-runtime.ts",
     "src/rum-sampler.ts",
-    "src/rum-loaf.ts",
     "src/rum-compile-vitals.ts",
     "playwright.config.ts",
     "tests/startup.e2e.ts",

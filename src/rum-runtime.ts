@@ -6,13 +6,7 @@
 // `rum-sampler.test.ts` and `rum-compile-vitals.test.ts`.
 
 import { compileVitalReports } from "./rum-compile-vitals";
-import {
-    attributeSlowFrame,
-    type LoAFEntry,
-    type SlowFrameAttribution,
-    unsupportedLoafAttribution,
-} from "./rum-loaf";
-import { initialFrameSamplerState, resetFrameSampler, sampleFrame } from "./rum-sampler";
+import { countFrame, frameSummary, NO_FRAMES } from "./rum-sampler";
 
 declare global {
     interface Window {
@@ -24,6 +18,8 @@ declare global {
             ) => void;
             addError?: (error: Error, context?: Record<string, unknown>) => void;
             addAction?: (name: string, context?: Record<string, unknown>) => void;
+            getViewContext?: () => Record<string, unknown>;
+            setViewContext?: (context: Record<string, unknown>) => void;
         };
     }
 }
@@ -111,139 +107,44 @@ if (typeof PerformanceObserver !== "undefined") {
     }
 }
 
-let state = initialFrameSamplerState;
+/** Between summaries while a page is watched. Each one is part of a view update, not an event. */
+const SUMMARY_MS = 10_000;
+let counts = NO_FRAMES;
+let summarized = 0;
+// Most browsers draw no frame while hidden, so only the event sees it.
+let wasHidden = false;
+document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) return;
+    wasHidden = true;
+    // Often a phone's last chance. The SDK sends it within 3 s, its interval between view updates.
+    summarize();
+});
 
-// Bound on buffered `long-animation-frame` entries — one entry per delayed frame, so this covers
-// several minutes of steady-state jank without growing unbounded on a long-lived page.
-const LOAF_BUFFER_LIMIT = 200;
-
-// `.observe({ type: "long-animation-frame" })` does NOT throw on an engine that lacks the entry
-// type (measured: Chromium's own `.observe()` with a made-up type string is a silent no-op, and
-// the Performance Timeline spec's `observe()` algorithm aborts without throwing for both the
-// `type` and `entryTypes` forms when the type is unsupported) — a `try/catch` around the observer
-// alone stays `loafSupported: true` forever on Safari with `loafEntries` permanently empty,
-// indistinguishable from a genuinely idle main thread on every single slow frame. The reliable
-// feature check is `PerformanceObserver.supportedEntryTypes`, read before ever calling `.observe`.
-let loafSupported =
-    typeof PerformanceObserver !== "undefined" &&
-    (PerformanceObserver.supportedEntryTypes?.includes("long-animation-frame") ?? false);
-let loafEntries: LoAFEntry[] = [];
-
-if (loafSupported) {
-    try {
-        // `long-animation-frame` entries (`scripts`, `blockingDuration`) aren't in lib.dom's
-        // `PerformanceEntry` yet — same shape as `bin/verify.ts`'s own LoAF observer.
-        new PerformanceObserver((list) => {
-            for (const e of list.getEntries() as any[]) {
-                loafEntries.push({
-                    startTime: e.startTime,
-                    duration: e.duration,
-                    blockingDuration: e.blockingDuration,
-                    scripts: (e.scripts ?? []).map((s: any) => ({
-                        sourceURL: s.sourceURL ?? "",
-                        sourceFunctionName: s.sourceFunctionName ?? "",
-                        invoker: s.invoker ?? "",
-                        duration: s.duration,
-                    })),
-                });
-            }
-            if (loafEntries.length > LOAF_BUFFER_LIMIT) {
-                loafEntries = loafEntries.slice(-LOAF_BUFFER_LIMIT);
-            }
-        }).observe({ type: "long-animation-frame", buffered: true });
-    } catch {
-        // Belt-and-suspenders — `supportedEntryTypes` said yes but construction/`observe` still
-        // threw (a real engine quirk, not the expected path); degrade rather than break the page.
-        loafSupported = false;
-    }
-}
-
-// `long-animation-frame` entries are delivered to the PerformanceObserver asynchronously, in a
-// task separate from the frame whose work they describe — measured (a standalone Playwright probe,
-// 2026-08-27) at two animation frames / ~130ms after the busy frame completes, never on the same
-// task. A slow frame's own LoAF entry is therefore never in `loafEntries` yet at the moment `tick`
-// detects the gap: a synchronous read at that point always sees `loafEntryCount: 0` for exactly the
-// frame being attributed — the worst possible wrong reading, since every genuinely scripted stall
-// would read as "idle main thread". Give the observer time to deliver the entry before correlating.
-const LOAF_ATTRIBUTION_DELAY_MS = 500;
-
-function attributeContext(startTime: number, duration: number): Promise<SlowFrameAttribution> {
-    return new Promise((resolve) => {
-        setTimeout(() => {
-            resolve(
-                loafSupported
-                    ? attributeSlowFrame(startTime, duration, loafEntries)
-                    : unsupportedLoafAttribution(),
-            );
-        }, LOAF_ATTRIBUTION_DELAY_MS);
+function summarize(): void {
+    if (!counts.frames) return;
+    const summary = frameSummary(counts);
+    window.DD_RUM?.onReady(() => {
+        // In one call: the SDK sends a view update at the first change and holds later ones 3 s.
+        const context = window.DD_RUM?.getViewContext?.();
+        window.DD_RUM?.setViewContext?.({ ...context, ...summary });
     });
 }
 
-// `wasHidden` has two setters, for two different failure modes, and one consumer:
-//
-//   - `tick`'s own `if (document.hidden) wasHidden = true` covers a browser that still fires
-//     throttled rAF callbacks in a background tab — the flag is set from inside the loop with
-//     no listener involved.
-//   - the `visibilitychange` listener below covers the opposite and more common case (Chrome
-//     and most browsers): rAF is fully PAUSED while hidden, so no tick ever runs to set the
-//     flag itself, and without this listener `wasHidden` would stay false straight through a
-//     background interval. The listener's hide callback (`document.hidden` true) fires while
-//     the tab is still backgrounded, strictly before any resume rAF can fire — so it always
-//     wins the race, and it stays safe to run from a separate task because it *only* sets a
-//     flag; it never touches `state` and never resets.
-//
-// The reset itself — `resetFrameSampler` — runs nowhere but inside `tick`, synchronously with
-// the first visible-frame sample, regardless of which setter got there first. That is what
-// keeps the ordering race (a listener resetting `state` racing a resume rAF) from coming back:
-// the only writer of `state` is `tick`, on its own thread of control.
-let wasHidden = false;
-
-document.addEventListener("visibilitychange", () => {
-    if (document.hidden) wasHidden = true;
-});
-
 function tick(timestamp: number): void {
-    // Browsers throttle or suspend rAF while a tab is hidden — skip sampling so a backgrounded
-    // interval is never read as one raw delta.
-    if (document.hidden) {
-        wasHidden = true;
-    } else {
-        if (wasHidden) {
-            // First visible frame after a backgrounded interval — reset so this frame is
-            // treated as a first frame (never reports) instead of reporting the gap.
-            state = resetFrameSampler(state);
-            wasHidden = false;
-        }
-        const result = sampleFrame(state, timestamp);
-        state = result.state;
-        if (result.report) {
-            const { startTime, duration, context } = result.report;
-            // `addDurationVital`'s `startTime` is a Unix epoch timestamp (ms since 1970), not a
-            // performance.now()/rAF-relative one (@datadog/browser-rum-core's own
-            // `AddDurationVitalOptions.startTime` doc: "expects a UNIX timestamp in milliseconds")
-            // — `performance.timeOrigin` is the epoch time of navigation start, so adding it
-            // converts the sampler's rAF-relative timestamp to what the SDK expects. Passing the
-            // raw relative value silently drops the vital: it never reaches the intake batch, no
-            // console error, no exception (found 2026-08-26, S2's wire proof — a raw relative
-            // startTime reads as ~1970 to the SDK's own event-time bookkeeping).
-            const epochStartTime = performance.timeOrigin + startTime;
-            // `startTime`/`duration` here are still rAF-relative, the same clock LoAF entries
-            // report on — the attribution reads them before the epoch conversion above, never
-            // after. The read itself is deferred (`attributeContext`'s `LOAF_ATTRIBUTION_DELAY_MS`)
-            // so the frame's own LoAF entry has had time to arrive; `epochStartTime`/`duration` are
-            // captured synchronously here, so the deferral doesn't skew the vital's own timing.
-            attributeContext(startTime, duration).then((attribution) => {
-                window.DD_RUM?.onReady(() => {
-                    window.DD_RUM?.addDurationVital("slow_frame", {
-                        startTime: epochStartTime,
-                        duration,
-                        context: { ...context, ...attribution },
-                    });
-                });
-            });
-        }
+    // Browsers throttle or pause frames in a hidden tab, so its gap is not a slow frame.
+    counts =
+        document.hidden || wasHidden
+            ? { ...counts, last: document.hidden ? undefined : timestamp }
+            : countFrame(counts, timestamp);
+    wasHidden = document.hidden;
+    if (timestamp - summarized >= SUMMARY_MS) {
+        summarized = timestamp;
+        summarize();
     }
     requestAnimationFrame(tick);
 }
+
+// The page's snippet sends this before the SDK's final flush.
+window.addEventListener?.("shallot:page-ending", summarize);
 
 requestAnimationFrame(tick);

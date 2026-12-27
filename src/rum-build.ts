@@ -21,7 +21,6 @@ const SITE_BUILD_INPUTS = [
     "src/rum-config.ts",
     "src/rum-runtime.ts",
     "src/rum-sampler.ts",
-    "src/rum-loaf.ts",
     "src/rum-compile-vitals.ts",
     "src/site-stamp.ts",
 ];
