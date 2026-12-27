@@ -1,7 +1,7 @@
 export const HOSTED_CUBES = {
     slug: "multiplayer",
     repository: "https://github.com/dylanebert/shallot-cubes",
-    commit: "c9f6d22153aeef4fe7fe31313034bbb0f9dafffa",
+    commit: "c12bcf73d4dbb3c66c540dd677c403c9f518daa3",
     server: "wss://shallot-cubes.fly.dev",
     // SHA-256 of the vendored package archive, not the site's installed package tree.
     shallot: {
