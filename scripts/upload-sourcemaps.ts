@@ -3,7 +3,8 @@ import { root } from "../src/site";
 import type { PreparedSourceMaps } from "./prepare-sourcemaps";
 import { prepareSourceMaps } from "./prepare-sourcemaps";
 
-type Invoke = (args: string[], env: NodeJS.ProcessEnv) => number;
+/** The exit code, or null when a signal ended the process. */
+type Invoke = (args: string[], env: NodeJS.ProcessEnv) => number | null;
 
 /** The external boundary is unreachable unless this operation was explicitly opted into. */
 export function uploadSourceMaps(
