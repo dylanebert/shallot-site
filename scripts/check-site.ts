@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, resolve, sep } from "node:path";
 import { Glob } from "bun";
+import { HOSTED_CUBES } from "../src/hosted-cubes";
 import { ROSTER } from "../src/roster";
 import { applicationBuildId, validateSourceMaps } from "../src/rum-build";
 import {
@@ -25,8 +26,10 @@ if (!existsSync(shallotExamples) || ROSTER.length === 0) {
     fail(`✗ installed Shallot examples are missing or empty: ${shallotExamples}`);
 }
 
+// The hosted source is verified at checkout and build, not in the installed examples tree.
+const packagedDemos = ROSTER.filter((demo) => !demo.hosted);
 const missingAppFiles: string[] = [];
-for (const { slug } of ROSTER) {
+for (const { slug } of packagedDemos) {
     const dir = resolve(shallotExamples, slug);
     for (const file of ["index.html", "vite.config.ts"]) {
         if (!existsSync(resolve(dir, file))) missingAppFiles.push(`${slug}/${file}`);
@@ -40,7 +43,7 @@ if (missingAppFiles.length > 0) {
 
 const importRe = /(?:from\s+["']|import\s+["']|import\s*\(\s*["'])([^"']+)["']/g;
 const escaped: string[] = [];
-for (const { slug } of ROSTER) {
+for (const { slug } of packagedDemos) {
     const dir = resolve(shallotExamples, slug);
     const glob = new Glob("**/*.{ts,svelte,js,mjs}");
     for await (const path of glob.scan({ cwd: dir })) {
@@ -69,7 +72,7 @@ if (!existsSync(outDir)) {
     if (process.env.SITE_OUT_REQUIRED === "1")
         fail("✗ out/site/ is absent — run `bun scripts/build-site.ts`");
     console.log(
-        `✓ site inputs clean (${ROSTER.length} packaged examples); out/site/ not built yet`,
+        `✓ site inputs clean (${packagedDemos.length} packaged demos and hosted cubes); out/site/ not built yet`,
     );
     process.exit(0);
 }
@@ -114,6 +117,18 @@ const ownEnv = mode === "staging" ? RUM_ENV_SNIPPET_STAGING : RUM_ENV_SNIPPET;
 const otherEnv = mode === "staging" ? RUM_ENV_SNIPPET : RUM_ENV_SNIPPET_STAGING;
 const rootAbsRe = /(?:href|src)\s*=\s*["']\/(?!\/)/g;
 const defects: string[] = [];
+const hostedDir = resolve(outDir, HOSTED_CUBES.slug);
+if (process.env.SITE_OUT_REQUIRED === "1" && !existsSync(resolve(hostedDir, "index.html"))) {
+    defects.push("multiplayer: missing hosted cubes page");
+}
+if (
+    existsSync(hostedDir) &&
+    ![...new Glob("assets/**/*.js").scanSync({ cwd: hostedDir })].some((path) =>
+        readFileSync(resolve(hostedDir, path), "utf8").includes(HOSTED_CUBES.server),
+    )
+) {
+    defects.push(`multiplayer: missing configured server ${HOSTED_CUBES.server}`);
+}
 
 for (const { slug } of ROSTER) {
     const demoDir = resolve(outDir, slug);
@@ -208,5 +223,5 @@ if (process.env.RUM_CONFIG_REQUIRED === "1") {
 
 if (defects.length > 0) fail(`✗ site artifact defects:\n  ${defects.join("\n  ")}`);
 console.log(
-    `✓ site roster clean (${ROSTER.length} examples from Shallot ${shallotIdentity.version})`,
+    `✓ site roster clean (${packagedDemos.length} packaged demos on Shallot ${shallotIdentity.version}; hosted cubes on vendored Shallot ${HOSTED_CUBES.shallot.version})`,
 );

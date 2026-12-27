@@ -1,5 +1,17 @@
 import { expect, test } from "bun:test";
 import { siteIndex } from "./home";
+import { HOSTED_CUBES } from "./hosted-cubes";
+import { ROSTER } from "./roster";
+
+test("the hosted row links to the pinned project without a template-copy button", () => {
+    const page = siteIndex(ROSTER, "test", "prod");
+    const hosted = page.match(/<li><a[^>]+href="\.\/multiplayer\/"[^>]*>.*?<\/li>/)?.[0];
+    expect(hosted).toContain(`${HOSTED_CUBES.repository}/tree/${HOSTED_CUBES.commit}`);
+    expect(hosted).toMatch(
+        /^<li><a class="play" href="\.\/multiplayer\/">multiplayer<\/a><a class="icon" /,
+    );
+    expect(hosted).not.toMatch(/data-copy|<img|<small/);
+});
 
 test("home quick start follows the installed README", async () => {
     const readme = await Bun.file("node_modules/@dylanebert/shallot/README.md").text();

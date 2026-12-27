@@ -32,10 +32,14 @@ export function siteIndex(
     const codeUrl = (slug: string) =>
         `https://github.com/dylanebert/shallot/tree/${at}/examples/${slug}`;
     const rows = demos
-        .map(
-            (d) =>
-                `<li><a class="play" href="./${d.slug}/">${d.slug}</a><button class="icon" type="button" aria-label="Copy the command to create ${d.slug}" title="bun create shallot ${d.slug} --template ${d.slug}" data-copy="bun create shallot ${d.slug} --template ${d.slug}">${COPY}${CHECK}</button><a class="icon" href="${codeUrl(d.slug)}" target="_blank" rel="noopener" aria-label="${d.slug} source">${CODE}</a></li>`,
-        )
+        .map(({ slug, hosted }) => {
+            const command = `bun create shallot ${slug} --template ${slug}`;
+            const copy = hosted
+                ? ""
+                : `<button class="icon" type="button" aria-label="Copy the command to create ${slug}" title="${command}" data-copy="${command}">${COPY}${CHECK}</button>`;
+            const source = hosted ? `${hosted.repository}/tree/${hosted.commit}` : codeUrl(slug);
+            return `<li><a class="play" href="./${slug}/">${slug}</a>${copy}<a class="icon" href="${source}" target="_blank" rel="noopener" aria-label="${slug} source">${CODE}</a></li>`;
+        })
         .join("\n");
     const out = (href: string, text: string) =>
         `<a href="${href}" target="_blank" rel="noopener">${text}</a>`;

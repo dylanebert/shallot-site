@@ -1,8 +1,10 @@
 import { TIMEOUT } from "@dylanebert/shallot/testing";
-import { test } from "playwright/test";
+import { HOSTED_CUBES } from "../src/hosted-cubes";
 import { ROSTER } from "../src/roster";
+import { test } from "./site-fixture";
 
 for (const slug of ["", "brand", ...ROSTER.map(({ slug }) => slug)]) {
+    if (slug === HOSTED_CUBES.slug) continue; // Hosted startup is covered with and without a room.
     const path = `/shallot/${slug ? `${slug}/` : ""}`;
     test(`${path} starts`, async ({ page }) => {
         let fail!: (error: Error) => void;

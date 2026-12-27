@@ -14,6 +14,7 @@ import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { Glob } from "bun";
 import { build as viteBuild } from "vite";
 import { llmsTxt, siteIndex } from "../src/home";
+import { HOSTED_CUBES } from "../src/hosted-cubes";
 import { ROSTER } from "../src/roster";
 import { applicationBuildId } from "../src/rum-build";
 import { datadogInitSnippet } from "../src/rum-config";
@@ -25,9 +26,7 @@ import { buildBrand, bundleClient } from "./build-pages";
 // re-exported here because the site tests import it from this module
 export { datadogInitSnippet };
 
-// `bun scripts/build-site.ts` ejects every example from the Shallot package installed by this site. `--staging`
-// changes only the RUM environment and source-map output; each demo uses the same installed package
-// path the site itself resolves, including a staged package overlay or a live link.
+// Packaged examples use the site's installed Shallot. Hosted cubes uses its vendored package.
 
 /** the literal `PIPELINE_COMPILE_MEASURE_PREFIX` in the engine's `src/engine/runtime/gpu.ts`;
  * the engine exports no subpath for it, and the RUM bundle needs only the string */
@@ -112,12 +111,28 @@ function injectRum(
     }
 }
 
+function checkoutHostedCubes(scratch: string): void {
+    mkdirSync(scratch);
+    for (const args of [
+        ["init", "--quiet"],
+        ["fetch", "--quiet", "--depth=1", HOSTED_CUBES.repository, HOSTED_CUBES.commit],
+        ["checkout", "--quiet", "--detach", HOSTED_CUBES.commit],
+    ]) {
+        const git = Bun.spawnSync(["git", ...args], {
+            cwd: scratch,
+            env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+            stderr: "inherit",
+        });
+        if (git.exitCode !== 0) throw new Error(`shallot-cubes: git ${args[0]} failed`);
+    }
+}
+
 async function main(): Promise<void> {
     const args = process.argv.slice(2);
     if (args.includes("--help") || args.includes("-h")) {
         console.log(`Usage: bun scripts/build-site.ts [--demo <slug>] [--staging]
 
-Builds every example shipped by the installed @dylanebert/shallot package and emits out/site/.
+Builds the packaged examples and hosted cubes into out/site/.
 
 Options:
   --demo <slug>   Build a single demo by its roster slug
@@ -153,11 +168,7 @@ Options:
 
     for (const demo of demos) {
         const slug = demo.slug;
-        const srcDir = resolve(showcaseDir, slug);
-        if (!existsSync(srcDir)) {
-            console.error(`✗ installed example not found: ${srcDir}`);
-            process.exit(1);
-        }
+        const hosted = demo.hosted;
 
         // Keep the scratch leaf at the slug so Vite's own page/build artifacts retain the
         // project identity; the parent carries only the unique temporary name.
@@ -166,29 +177,32 @@ Options:
 
         try {
             console.log(`\n=== ${slug} ===`);
-            const create = Bun.spawnSync(
-                [
-                    process.execPath,
-                    resolve(shallotPackage, "bin/shallot.ts"),
-                    "create",
-                    slug,
-                    "--template",
-                    slug,
-                ],
-                { cwd: scratchParent, stdout: "inherit", stderr: "inherit" },
-            );
-            if (create.exitCode !== 0) throw new Error(`shallot create failed for ${slug}`);
+            if (hosted) checkoutHostedCubes(scratch);
+            else {
+                const create = Bun.spawnSync(
+                    [
+                        process.execPath,
+                        resolve(shallotPackage, "bin/shallot.ts"),
+                        "create",
+                        slug,
+                        "--template",
+                        slug,
+                    ],
+                    { cwd: scratchParent, stdout: "inherit", stderr: "inherit" },
+                );
+                if (create.exitCode !== 0) throw new Error(`shallot create failed for ${slug}`);
 
-            const packagePath = resolve(scratch, "package.json");
-            const demoPkg = (await Bun.file(packagePath).json()) as {
-                dependencies?: Record<string, string>;
-            };
-            demoPkg.dependencies ??= {};
-            // shallot create writes the installed version. Install the resolved package directory
-            // locally, then point the demo at that same tree so staged overlays and live links are
-            // preserved without another registry lookup or a separate checkout.
-            demoPkg.dependencies["@dylanebert/shallot"] = `file:${shallotPackage}`;
-            writeFileSync(packagePath, `${JSON.stringify(demoPkg, null, 4)}\n`);
+                const packagePath = resolve(scratch, "package.json");
+                const demoPkg = (await Bun.file(packagePath).json()) as {
+                    dependencies?: Record<string, string>;
+                };
+                demoPkg.dependencies ??= {};
+                // shallot create writes the installed version. Install the resolved package directory
+                // locally, then point the demo at that same tree so staged overlays and live links are
+                // preserved without another registry lookup or a separate checkout.
+                demoPkg.dependencies["@dylanebert/shallot"] = `file:${shallotPackage}`;
+                writeFileSync(packagePath, `${JSON.stringify(demoPkg, null, 4)}\n`);
+            }
 
             for (const file of ["index.html", "vite.config.ts"]) {
                 if (!existsSync(resolve(scratch, file))) {
@@ -196,28 +210,50 @@ Options:
                 }
             }
             console.log(`  installing...`);
-            const install = Bun.spawnSync(["bun", "install"], {
-                cwd: scratch,
-                stdout: "inherit",
-                stderr: "inherit",
-            });
+            const install = Bun.spawnSync(
+                hosted ? ["bun", "install", "--frozen-lockfile"] : ["bun", "install"],
+                {
+                    cwd: scratch,
+                    stdout: "inherit",
+                    stderr: "inherit",
+                },
+            );
             if (install.exitCode !== 0) throw new Error(`install failed for ${slug}`);
 
             const demoShallot = resolve(scratch, "node_modules/@dylanebert/shallot");
-            rmSync(demoShallot, { recursive: true, force: true });
-            symlinkSync(shallotPackage, demoShallot, "dir");
-            if (realpathSync(demoShallot) !== realpathSync(shallotPackage)) {
-                throw new Error(`${slug} resolved a different Shallot package: ${demoShallot}`);
+            if (hosted) {
+                const manifest = await Bun.file(resolve(scratch, "package.json")).json();
+                const archive = manifest.dependencies["@dylanebert/shallot"] as string;
+                const installed = await Bun.file(resolve(demoShallot, "package.json")).json();
+                if (
+                    !archive.startsWith("file:vendor/") ||
+                    new Bun.CryptoHasher("sha256")
+                        .update(readFileSync(resolve(scratch, archive.slice(5))))
+                        .digest("hex") !== hosted.shallot.contentHash ||
+                    installed.version !== hosted.shallot.version
+                ) {
+                    throw new Error(`${slug} does not resolve the pinned vendored Shallot`);
+                }
+                console.log(
+                    `  vendored Shallot: ${installed.version} archive sha256:${hosted.shallot.contentHash}`,
+                );
+            } else {
+                rmSync(demoShallot, { recursive: true, force: true });
+                symlinkSync(shallotPackage, demoShallot, "dir");
+                if (realpathSync(demoShallot) !== realpathSync(shallotPackage)) {
+                    throw new Error(`${slug} resolved a different Shallot package: ${demoShallot}`);
+                }
+                console.log(
+                    `  shallot: ${version} sha256:${shallot.contentHash} (${realpathSync(demoShallot)})`,
+                );
             }
-            console.log(
-                `  shallot: ${version} sha256:${shallot.contentHash} (${realpathSync(demoShallot)})`,
-            );
 
             console.log(`  building...`);
             const buildArgs = ["bunx", "vite", "build", "--base", "./"];
             if (mode === "staging" && slug === "first-person") buildArgs.push("--sourcemap");
             const build = Bun.spawnSync(buildArgs, {
                 cwd: scratch,
+                env: hosted ? { ...process.env, VITE_SHALLOT_SERVER: hosted.server } : process.env,
                 stdout: "inherit",
                 stderr: "inherit",
             });

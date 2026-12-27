@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
+import { HOSTED_CUBES } from "./hosted-cubes";
 import type { ShallotIdentity } from "./site";
 
 /** The stamp lives at the root of the output dir, next to `index.html`. */
@@ -50,6 +51,7 @@ const BUILDER_FILES = [
     "scripts/build-pages.ts",
     "src/home.ts",
     "src/roster.ts",
+    "src/hosted-cubes.ts",
     "src/site.ts",
     "src/site-stamp.ts",
     "src/rum-build.ts",
@@ -102,7 +104,8 @@ export function demoFingerprints(
         const directory = resolve(examplesRoot, slug);
         const hasher = new Bun.CryptoHasher("sha256");
         hasher.update(`${sharedDigest}\0${slug}\0`);
-        for (const full of filesUnder(directory)) {
+        if (slug === HOSTED_CUBES.slug) hasher.update(HOSTED_CUBES.commit);
+        for (const full of slug === HOSTED_CUBES.slug ? [] : filesUnder(directory)) {
             const path = full
                 .slice(examplesRoot.length + 1)
                 .split(sep)
@@ -151,10 +154,11 @@ export function mismatchedShallotDemos(
     stamp: SiteStamp,
     outDirPath: string,
     slugs: string[],
-    resolved: ShallotIdentity,
+    installed: ShallotIdentity,
 ): string[] {
     return slugs.flatMap((slug) => {
         if (!existsSync(resolve(outDirPath, slug))) return [];
+        const resolved = demoShallot(slug, installed);
         const built = stamp.shallot[slug];
         if (!built) return [`${slug}: no Shallot identity in build stamp`];
         if (built.version !== resolved.version || built.contentHash !== resolved.contentHash) {
@@ -194,6 +198,10 @@ export function staleDemos(
     return stale;
 }
 
+function demoShallot(slug: string, installed: ShallotIdentity): ShallotIdentity {
+    return slug === HOSTED_CUBES.slug ? HOSTED_CUBES.shallot : installed;
+}
+
 export function writeStamp(
     outDirPath: string,
     entries: Record<string, string>,
@@ -209,7 +217,9 @@ export function writeStamp(
         demos: { ...(prior?.demos ?? {}), ...entries },
         shallot: {
             ...(prior?.shallot ?? {}),
-            ...Object.fromEntries(Object.keys(entries).map((slug) => [slug, shallot])),
+            ...Object.fromEntries(
+                Object.keys(entries).map((slug) => [slug, demoShallot(slug, shallot)]),
+            ),
         },
     };
     writeFileSync(resolve(outDirPath, STAMP_FILE), `${JSON.stringify(stamp, null, 4)}\n`);

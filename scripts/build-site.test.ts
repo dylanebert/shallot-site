@@ -3,10 +3,11 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { llmsTxt, siteIndex } from "../src/home";
+import { HOSTED_CUBES } from "../src/hosted-cubes";
 import { ROSTER } from "../src/roster";
 import { root, shallotPackage, shallotVersion } from "../src/site";
 
-test("the demo roster is exactly the installed package's templates", () => {
+test("hosted cubes replaces the multiplayer template in place", () => {
     const result = Bun.spawnSync(
         [process.execPath, resolve(shallotPackage, "bin/shallot.ts"), "create", "--help"],
         { cwd: root, stdout: "pipe", stderr: "pipe" },
@@ -16,6 +17,9 @@ test("the demo roster is exactly the installed package's templates", () => {
         ([, slug]) => slug,
     );
     expect(ROSTER.map(({ slug }) => slug)).toEqual(listed);
+    expect(ROSTER.filter(({ hosted }) => hosted).map(({ slug }) => slug)).toEqual([
+        HOSTED_CUBES.slug,
+    ]);
 }, 20000);
 
 test("site labels and source links identify the installed Shallot version", () => {

@@ -1,9 +1,11 @@
 import { existsSync, readdirSync } from "node:fs";
+import { HOSTED_CUBES } from "./hosted-cubes";
 import { shallotExamples } from "./site";
 
 export interface DemoEntry {
     slug: string;
     title: string;
+    hosted?: typeof HOSTED_CUBES;
 }
 
 function deriveTitle(slug: string): string {
@@ -26,5 +28,10 @@ if (slugs.length === 0) {
     throw new Error(`installed Shallot package has no addable examples: ${shallotExamples}`);
 }
 
-/** Every installed example directory is in the site's demo population. */
-export const ROSTER: DemoEntry[] = slugs.map((slug) => ({ slug, title: deriveTitle(slug) }));
+export const ROSTER: DemoEntry[] = [...new Set([...slugs, HOSTED_CUBES.slug])]
+    .sort()
+    .map((slug) =>
+        slug === HOSTED_CUBES.slug
+            ? { slug, title: deriveTitle(slug), hosted: HOSTED_CUBES }
+            : { slug, title: deriveTitle(slug) },
+    );

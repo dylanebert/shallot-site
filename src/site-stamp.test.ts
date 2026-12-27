@@ -2,11 +2,12 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { HOSTED_CUBES } from "./hosted-cubes";
 import { mismatchedShallotDemos, readStamp, writeStamp } from "./site-stamp";
 
 test("reviewer mixed-build red: same-version Shallot content hashes catch a partial rebuild", () => {
     const outDir = mkdtempSync(join(tmpdir(), "shallot-mixed-build-"));
-    const slugs = ["first-person", "loading-screen"];
+    const slugs = ["first-person", "loading-screen", HOSTED_CUBES.slug];
     const markerA = { version: "0.10.0-next.2", contentHash: "a".repeat(64) };
     const markerB = { version: "0.10.0-next.2", contentHash: "b".repeat(64) };
     try {
@@ -14,7 +15,11 @@ test("reviewer mixed-build red: same-version Shallot content hashes catch a part
 
         writeStamp(
             outDir,
-            { "first-person": "source-a", "loading-screen": "source-a" },
+            {
+                "first-person": "source-a",
+                "loading-screen": "source-a",
+                [HOSTED_CUBES.slug]: "cubes",
+            },
             { kind: "prod", version: markerA.version },
             "build-a",
             markerA,
@@ -34,6 +39,7 @@ test("reviewer mixed-build red: same-version Shallot content hashes catch a part
         expect(stamp?.mode.version).toBe(markerB.version);
         expect(stamp?.shallot["first-person"]).toEqual(markerB);
         expect(stamp?.shallot["loading-screen"]).toEqual(markerA);
+        expect(stamp?.shallot[HOSTED_CUBES.slug]).toEqual(HOSTED_CUBES.shallot);
         expect(mismatchedShallotDemos(stamp!, outDir, slugs, markerB)).toEqual([
             `loading-screen: built with Shallot 0.10.0-next.2 sha256:${"a".repeat(64)}, site resolves 0.10.0-next.2 sha256:${"b".repeat(64)}`,
         ]);
