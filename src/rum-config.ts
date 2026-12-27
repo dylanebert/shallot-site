@@ -9,6 +9,8 @@ export const RUM_CONFIG = {
     sessionSampleRate: 100,
     trackLongTasks: true,
     sessionReplaySampleRate: 0,
+    // The v6 CDN exposes Feature Operations but does not emit their steps without this flag.
+    enableExperimentalFeatures: ["feature_operation_vital"],
 };
 
 // Marker comment `scripts/build-site.ts` injects at the top of the RUM snippet and
@@ -52,6 +54,51 @@ export const RUM_ENV_USAGE = "Object.assign({env:ddEnv},";
 const DATADOG_RUM_CDN_MAJOR = 6;
 const DATADOG_RUM_CDN_URL = `https://www.datadoghq-browser-agent.com/us1/v${DATADOG_RUM_CDN_MAJOR}/datadog-rum.js`;
 
+// Serialized into the inline SDK setup. Keep this function self-contained.
+export function scrubRoomInvitations(event: {
+    view?: Record<string, unknown>;
+    resource?: Record<string, unknown>;
+    action?: { target?: Record<string, unknown> };
+    error?: Record<string, unknown> & { resource?: Record<string, unknown> };
+    long_task?: { scripts?: Record<string, unknown>[] };
+    context?: Record<string, unknown>;
+}) {
+    function scrub(text: string) {
+        return text.replace(/(^|[?&]|&amp;)([\w%]+)=([^&#\s"'<>]*)/g, (match, prefix, key) => {
+            try {
+                if (/^(room|code|creator)$/i.test(decodeURIComponent(key))) {
+                    return `${prefix}${key}=REDACTED`;
+                }
+            } catch {
+                // Not a valid percent-encoded parameter name.
+            }
+            return match;
+        });
+    }
+    function fields(object: Record<string, unknown> | undefined, ...keys: string[]) {
+        if (!object) return;
+        for (const key of keys) {
+            const value = object[key];
+            if (typeof value === "string") object[key] = scrub(value);
+        }
+    }
+    function scrubContext(object: Record<string, unknown>) {
+        fields(object, ...Object.keys(object));
+        for (const value of Object.values(object)) {
+            if (value && typeof value === "object") scrubContext(value as Record<string, unknown>);
+        }
+    }
+    fields(event.view, "url", "referrer", "name");
+    const performance = event.view?.performance as { lcp?: Record<string, unknown> } | undefined;
+    fields(performance?.lcp, "resource_url");
+    fields(event.resource, "url");
+    fields(event.error?.resource, "url");
+    fields(event.error, "message", "stack", "handling_stack");
+    fields(event.action?.target, "name");
+    for (const script of event.long_task?.scripts ?? []) fields(script, "source_url", "invoker");
+    if (event.context) scrubContext(event.context);
+}
+
 // `crossOrigin='anonymous'` on the injected script element: the browser capture gate's file preview sends
 // `Cross-Origin-Embedder-Policy: require-corp` (`src/project/vite.ts`, unconditional on
 // every serve surface — for the multithreaded WASM kernel, unrelated to RUM) and the CDN never sends a
@@ -72,6 +119,8 @@ export function datadogInitSnippet(
 <script>
 var ddAllowed=${mode === "prod" ? "/(^|\\.)dylanebert\\.com$/.test(location.hostname)" : "location.hostname==='shallot-staging.pages.dev'&&/^[a-zA-Z0-9_-]{1,64}$/.test(new URLSearchParams(location.search).get('rum_run')||'')&&['clean','error'].includes(new URLSearchParams(location.search).get('rum_case')||'')&&new URLSearchParams(location.search).getAll('rum_run').length===1&&new URLSearchParams(location.search).getAll('rum_case').length===1"};
 if(ddAllowed){
+// Register before the SDK: its own beforeunload listener flushes the final batch.
+window.addEventListener('beforeunload',function(){window.dispatchEvent(new Event('shallot:page-ending'))});
 (function(h,o,u,n,d) {
     h=h[d]=h[d]||{q:[],onReady:function(c){h.q.push(c)}}
     d=o.createElement(u);d.async=1;d.src=n;d.crossOrigin='anonymous'
@@ -79,7 +128,7 @@ if(ddAllowed){
 })(window,document,'script','${DATADOG_RUM_CDN_URL}','DD_RUM')
 window.DD_RUM.onReady(function() {
     ${envSnippet}
-    window.DD_RUM.init(${RUM_ENV_USAGE}${JSON.stringify(config)}));
+    window.DD_RUM.init(${RUM_ENV_USAGE}${JSON.stringify(config)},{beforeSend:${scrubRoomInvitations.toString()}}));
 });
 }
 </script>
