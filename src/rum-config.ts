@@ -107,8 +107,8 @@ export function scrubRoomInvitations(event: {
 // every `bun scripts/demos.ts` entry point failed on it). The CDN does answer a CORS request with
 // `Access-Control-Allow-Origin: *` (verified against a request carrying an `Origin` header), and a
 // CORS-mode load is exempt from the CORP check entirely — so `crossOrigin` fixes the file-preview failure
-// without needing a header change in the installed Shallot package or the deployed site, which never
-// sets COEP (a static host can't set headers, the doc comment above `CROSS_ORIGIN_ISOLATION` already notes).
+// without a header change in the installed Shallot package. The deployed physics page needs it too: its
+// service worker sets the same policy (`src/isolation.ts`).
 export function datadogInitSnippet(
     mode: "prod" | "staging" = "prod",
     buildId = "development",
