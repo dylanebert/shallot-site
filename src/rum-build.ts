@@ -12,6 +12,7 @@ const SITE_BUILD_INPUTS = [
     "src/home.ts",
     "src/roster.ts",
     "src/hosted-cubes.ts",
+    "src/isolation.ts",
     "src/brand/client.ts",
     "src/brand/page.ts",
     "src/brand/theme.ts",

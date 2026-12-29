@@ -15,6 +15,12 @@ import { Glob } from "bun";
 import { build as viteBuild } from "vite";
 import { llmsTxt, siteIndex } from "../src/home";
 import { HOSTED_CUBES } from "../src/hosted-cubes";
+import {
+    ISOLATED,
+    ISOLATION_SNIPPET,
+    ISOLATION_WORKER,
+    ISOLATION_WORKER_FILE,
+} from "../src/isolation";
 import { ROSTER } from "../src/roster";
 import { applicationBuildId } from "../src/rum-build";
 import { datadogInitSnippet } from "../src/rum-config";
@@ -109,6 +115,18 @@ function injectRum(
         }
         writeFileSync(full, html.replace(closeBodyRe, `${snippet}</body>`));
     }
+}
+
+/** Adds the isolation worker beside the demo's page and its registration first in the page's head. */
+function injectIsolation(dir: string): void {
+    writeFileSync(resolve(dir, ISOLATION_WORKER_FILE), ISOLATION_WORKER);
+    const page = resolve(dir, "index.html");
+    const html = readFileSync(page, "utf8");
+    if (!html.includes("<head>")) throw new Error(`${page} has no <head> for the isolation script`);
+    writeFileSync(
+        page,
+        html.replace("<head>", () => `<head>\n${ISOLATION_SNIPPET}`),
+    );
 }
 
 function checkoutHostedCubes(scratch: string): void {
@@ -268,6 +286,7 @@ Options:
             const runtimePath = resolve(runtimeDir, `shallot-rum-${buildId}.js`);
             await buildRumRuntimeBundle(runtimePath, mode, slug, buildId);
             injectRum(demoOut, runtimePath, mode, buildId);
+            if (ISOLATED.includes(slug)) injectIsolation(demoOut);
 
             const sizeBytes = dirSize(demoOut);
             sizes.push({ slug, size: formatSize(sizeBytes) });

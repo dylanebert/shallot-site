@@ -52,6 +52,7 @@ const BUILDER_FILES = [
     "src/home.ts",
     "src/roster.ts",
     "src/hosted-cubes.ts",
+    "src/isolation.ts",
     "src/site.ts",
     "src/site-stamp.ts",
     "src/rum-build.ts",
