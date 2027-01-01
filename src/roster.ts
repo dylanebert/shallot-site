@@ -4,15 +4,7 @@ import { shallotExamples } from "./site";
 
 export interface DemoEntry {
     slug: string;
-    title: string;
     hosted?: typeof HOSTED_CUBES;
-}
-
-function deriveTitle(slug: string): string {
-    return slug
-        .split("-")
-        .map((segment) => segment.charAt(0).toUpperCase() + segment.slice(1))
-        .join(" ");
 }
 
 if (!existsSync(shallotExamples)) {
@@ -30,8 +22,4 @@ if (slugs.length === 0) {
 
 export const ROSTER: DemoEntry[] = [...new Set([...slugs, HOSTED_CUBES.slug])]
     .sort()
-    .map((slug) =>
-        slug === HOSTED_CUBES.slug
-            ? { slug, title: deriveTitle(slug), hosted: HOSTED_CUBES }
-            : { slug, title: deriveTitle(slug) },
-    );
+    .map((slug) => (slug === HOSTED_CUBES.slug ? { slug, hosted: HOSTED_CUBES } : { slug }));

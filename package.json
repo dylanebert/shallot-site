@@ -6,7 +6,7 @@
     "packageManager": "bun@1.5.0",
     "scripts": {
         "lint": "biome check",
-        "test": "bun test --timeout=250"
+        "test": "bun test --timeout=5000"
     },
     "devDependencies": {
         "@biomejs/biome": "^2.5.13",

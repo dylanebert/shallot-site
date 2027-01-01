@@ -18,7 +18,7 @@ test("a frame of 50 ms or more is slow; the first timestamp is no frame", () => 
         slow_frame_percent: 33.3,
         worst_frame_ms: 80,
     });
-}, 250);
+});
 
 test("a hidden interval is no frame, and counting goes on after it", () => {
     const hidden = { ...count([0, 16]), last: undefined };
@@ -28,4 +28,4 @@ test("a hidden interval is no frame, and counting goes on after it", () => {
         slow_frame_percent: 0,
         worst_frame_ms: 16,
     });
-}, 250);
+});

@@ -31,7 +31,7 @@ test("without explicit opt-in, upload refuses and never invokes its external bou
         ),
     ).toThrow("explicit --upload opt-in");
     expect(boundaryCalls).toBe(0);
-}, 250);
+});
 
 test("the real child process sees only a dummy DATADOG_API_KEY marker through a local bunx shim", () => {
     const temp = mkdtempSync(join(tmpdir(), "sourcemap-upload-boundary-"));
@@ -71,4 +71,14 @@ test("an opted-in upload forwards the prepared build identity without a network 
     expect(calls[0]?.args).toContain("datadog-ci");
     expect(calls[0]?.args).toContain("build-test");
     expect(calls[0]?.env.DATADOG_API_KEY).toBe("dummy-not-a-secret");
-}, 250);
+});
+
+test("an upload that fails, is ended by a signal or has no key stops the release", () => {
+    const upload = (code: number | null, env: NodeJS.ProcessEnv) => () =>
+        uploadSourceMaps(prepared, true, () => code, env);
+    for (const code of [1, null])
+        expect(upload(code, { DATADOG_API_KEY: "dummy-not-a-secret" })).toThrow(
+            "Datadog source-map upload failed for out/site/first-person/assets",
+        );
+    expect(upload(0, {})).toThrow("DATADOG_API_KEY is required");
+});

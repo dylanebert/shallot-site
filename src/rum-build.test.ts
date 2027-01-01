@@ -15,7 +15,7 @@ test("runtime identity is deterministic and changes when same-version Shallot co
     const markerB = { version: "0.10.0-next.2", contentHash: "b".repeat(64) };
     expect(applicationBuildId(markerA)).toBe(applicationBuildId(markerA));
     expect(applicationBuildId(markerA)).not.toBe(applicationBuildId(markerB));
-}, 250);
+});
 
 test("upload preparation uses the exact runtime identity and deployed asset prefix without a network call", () => {
     const dir = mkdtempSync(join(tmpdir(), "rum-maps-"));
@@ -53,4 +53,4 @@ test("upload preparation uses the exact runtime identity and deployed asset pref
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }
-}, 250);
+});

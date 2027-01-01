@@ -28,10 +28,6 @@ import { installedShallotIdentity, root, shallotExamples, shallotPackage } from 
 import { demoFingerprints, writeStamp } from "../src/site-stamp";
 import { buildBrand, bundleClient } from "./build-pages";
 
-// the RUM init snippet lives in `src/rum-config.ts` so the pages build can inject it too;
-// re-exported here because the site tests import it from this module
-export { datadogInitSnippet };
-
 // Packaged examples use the site's installed Shallot. Hosted cubes uses its vendored package.
 
 /** the literal `PIPELINE_COMPILE_MEASURE_PREFIX` in the engine's `src/engine/runtime/gpu.ts`;
