@@ -21,6 +21,7 @@ for (const leave of ["closes", "hides"] as const)
         context,
         page,
     }) => {
+        test.setTimeout(60_000);
         const intake: string[] = [];
         await context.route("**/api/v2/rum?**", (route) => {
             intake.push(route.request().postData() ?? "");
@@ -68,7 +69,10 @@ for (const leave of ["closes", "hides"] as const)
                 .filter(({ type }) => type === "view")
                 .sort((a, b) => a._dd.document_version! - b._dd.document_version!)
                 .at(-1)?.context;
-        await expect.poll(() => last()?.slow_frames ?? 0).toBeGreaterThanOrEqual(3);
+        // The SDK batches: the summary left 3 to 18 s after hiding in six visits, and has a 30 s ceiling.
+        await expect
+            .poll(() => last()?.slow_frames ?? 0, { timeout: 40_000 })
+            .toBeGreaterThanOrEqual(3);
         const { frames, slow_frames, slow_frame_percent, worst_frame_ms } = last()!;
         expect(frames).toBeGreaterThanOrEqual(slow_frames!);
         expect(slow_frame_percent).toBeGreaterThan(0);
