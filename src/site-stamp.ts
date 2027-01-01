@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import { HOSTED_CUBES } from "./hosted-cubes";
+import { SITE_BUILD_INPUTS } from "./rum-build";
 import type { ShallotIdentity } from "./site";
 
 /** The stamp lives at the root of the output dir, next to `index.html`. */
@@ -45,24 +46,7 @@ function isShallotIdentityMap(value: unknown): value is Record<string, ShallotId
 }
 
 const BUILDER_FILES = [
-    "package.json",
-    "bun.lock",
-    "scripts/build-site.ts",
-    "scripts/build-pages.ts",
-    "src/home.ts",
-    "src/roster.ts",
-    "src/hosted-cubes.ts",
-    "src/isolation.ts",
-    "src/site.ts",
-    "src/site-stamp.ts",
-    "src/rum-build.ts",
-    "src/rum-config.ts",
-    "src/rum-runtime.ts",
-    "src/rum-sampler.ts",
-    "src/rum-compile-vitals.ts",
-    "playwright.config.ts",
-    "tests/startup.e2e.ts",
-    "scripts/serve-site.ts",
+    ...SITE_BUILD_INPUTS,
     "node_modules/@dylanebert/shallot/package.json",
     "node_modules/@dylanebert/shallot/bin/shallot.ts",
     "node_modules/@dylanebert/shallot/src/cli/create.ts",

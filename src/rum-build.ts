@@ -4,7 +4,8 @@ import { Glob } from "bun";
 import { RUM_CONFIG } from "./rum-config";
 import { root, type ShallotIdentity } from "./site";
 
-const SITE_BUILD_INPUTS = [
+/** Every file of this repository that the build reads or runs. */
+export const SITE_BUILD_INPUTS = [
     "package.json",
     "bun.lock",
     "scripts/build-site.ts",
@@ -14,6 +15,7 @@ const SITE_BUILD_INPUTS = [
     "src/hosted-cubes.ts",
     "src/isolation.ts",
     "src/brand/client.ts",
+    "src/brand/mark.ts",
     "src/brand/page.ts",
     "src/brand/theme.ts",
     "src/brand/png.ts",
@@ -29,7 +31,7 @@ const SITE_BUILD_INPUTS = [
 /** Immutable service version from the installed Shallot content and exact site build inputs. */
 export function applicationBuildId(shallot: ShallotIdentity, siteRoot = root): string {
     const hash = new Bun.CryptoHasher("sha256");
-    hash.update(`shallot-site-rum-build-v3\0${shallot.version}\0${shallot.contentHash}\0`);
+    hash.update(`shallot-site-rum-build-v4\0${shallot.version}\0${shallot.contentHash}\0`);
     for (const path of SITE_BUILD_INPUTS) {
         const full = resolve(siteRoot, path);
         if (!existsSync(full)) throw new Error(`missing application build input: ${path}`);

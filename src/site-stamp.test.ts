@@ -1,11 +1,28 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import {
+    cpSync,
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { HOSTED_CUBES } from "./hosted-cubes";
-import { mismatchedShallotDemos, readStamp, writeStamp } from "./site-stamp";
+import { applicationBuildId, SITE_BUILD_INPUTS } from "./rum-build";
+import { root } from "./site";
+import {
+    demoFingerprints,
+    mismatchedShallotDemos,
+    readStamp,
+    STAMP_FILE,
+    staleDemos,
+    writeStamp,
+} from "./site-stamp";
 
-test("reviewer mixed-build red: same-version Shallot content hashes catch a partial rebuild", () => {
+test("same-version Shallot content hashes catch a partial rebuild", () => {
     const outDir = mkdtempSync(join(tmpdir(), "shallot-mixed-build-"));
     const slugs = ["first-person", "loading-screen", HOSTED_CUBES.slug];
     const markerA = { version: "0.10.0-next.2", contentHash: "a".repeat(64) };
@@ -46,4 +63,91 @@ test("reviewer mixed-build red: same-version Shallot content hashes catch a part
     } finally {
         rmSync(outDir, { recursive: true, force: true });
     }
-}, 250);
+});
+
+test("every module the build runs, imports or bundles changes the build's identity", () => {
+    const transpiler = new Bun.Transpiler({ loader: "ts" });
+    const reached = new Set<string>();
+    const visit = (path: string) => {
+        if (reached.has(path)) return;
+        reached.add(path);
+        // The scan drops an import of types alone, which changes no output.
+        for (const { path: to } of transpiler.scanImports(readFileSync(join(root, path), "utf8")))
+            if (to.startsWith(".")) visit(relative(root, `${join(root, dirname(path), to)}.ts`));
+    };
+    for (const entry of ["scripts/build-site.ts", "src/rum-runtime.ts", "src/brand/client.ts"])
+        visit(entry);
+    expect([...reached].filter((path) => !SITE_BUILD_INPUTS.includes(path))).toEqual([]);
+    expect(SITE_BUILD_INPUTS.filter((path) => !existsSync(join(root, path)))).toEqual([]);
+
+    const copy = mkdtempSync(join(tmpdir(), "shallot-inputs-"));
+    try {
+        for (const path of SITE_BUILD_INPUTS) cpSync(join(root, path), join(copy, path));
+        const shallot = { version: "1.0.0", contentHash: "a".repeat(64) };
+        const ids = new Set([applicationBuildId(shallot, copy)]);
+        for (const path of SITE_BUILD_INPUTS) {
+            writeFileSync(join(copy, path), "changed");
+            ids.add(applicationBuildId(shallot, copy));
+        }
+        expect(ids.size).toBe(SITE_BUILD_INPUTS.length + 1);
+        rmSync(join(copy, SITE_BUILD_INPUTS[0]!));
+        expect(() => applicationBuildId(shallot, copy)).toThrow("missing application build input");
+    } finally {
+        rmSync(copy, { recursive: true, force: true });
+    }
+});
+
+test("a demo is stale once its own source, the builder or the stamp is not what built it", () => {
+    const base = mkdtempSync(join(tmpdir(), "shallot-stale-"));
+    const [examples, out, builder] = ["examples", "out", "builder"].map((dir) => join(base, dir));
+    const slugs = ["first-person", "minimal", HOSTED_CUBES.slug, "unbuilt"];
+    const write = (path: string, text: string) => {
+        mkdirSync(dirname(path), { recursive: true });
+        writeFileSync(path, text);
+    };
+    const identity = { version: "1.0.0", contentHash: "a".repeat(64) };
+    const build = () =>
+        writeStamp(
+            out!,
+            demoFingerprints(examples!, slugs.slice(0, 3), builder!),
+            { kind: "prod", version: "1.0.0" },
+            "build",
+            identity,
+        );
+    const stale = () => staleDemos(examples!, out!, slugs, builder!).map(({ slug }) => slug);
+    try {
+        for (const slug of slugs) write(join(examples!, slug, "src/main.ts"), slug);
+        for (const slug of slugs.slice(0, 3)) write(join(out!, slug, "index.html"), slug);
+        expect(stale()).toEqual(slugs.slice(0, 3));
+        build();
+        expect(stale()).toEqual([]);
+        write(join(examples!, "minimal/node_modules/x.js"), "installed");
+        write(
+            join(examples!, HOSTED_CUBES.slug, "src/main.ts"),
+            "the template, which is not built",
+        );
+        expect(stale()).toEqual([]);
+        write(join(examples!, "minimal/src/main.ts"), "changed");
+        expect(stale()).toEqual(["minimal"]);
+        build();
+        write(join(builder!, "src/home.ts"), "changed");
+        expect(stale()).toEqual(slugs.slice(0, 3));
+
+        build();
+        const stamp = readStamp(out!)!;
+        for (const change of [
+            { recipe: 1 },
+            { buildId: undefined },
+            { demos: null },
+            { mode: { kind: "dev", version: "1.0.0" } },
+            { shallot: { minimal: { ...identity, contentHash: "short" } } },
+        ]) {
+            write(join(out!, STAMP_FILE), JSON.stringify({ ...stamp, ...change }));
+            expect(readStamp(out!)).toBeNull();
+        }
+        write(join(out!, STAMP_FILE), "{");
+        expect(readStamp(out!)).toBeNull();
+    } finally {
+        rmSync(base, { recursive: true, force: true });
+    }
+});
