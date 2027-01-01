@@ -1,8 +1,7 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import { HOSTED_CUBES } from "./hosted-cubes";
-import { SITE_BUILD_INPUTS } from "./rum-build";
-import type { ShallotIdentity } from "./site";
+import { type ShallotIdentity, SITE_BUILD_INPUTS } from "./site";
 
 /** The stamp lives at the root of the output dir, next to `index.html`. */
 export const STAMP_FILE = "build-stamp.json";

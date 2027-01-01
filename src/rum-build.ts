@@ -2,31 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { Glob } from "bun";
 import { RUM_CONFIG } from "./rum-config";
-import { root, type ShallotIdentity } from "./site";
-
-/** Every file of this repository that the build reads or runs. */
-export const SITE_BUILD_INPUTS = [
-    "package.json",
-    "bun.lock",
-    "scripts/build-site.ts",
-    "scripts/build-pages.ts",
-    "src/home.ts",
-    "src/roster.ts",
-    "src/hosted-cubes.ts",
-    "src/isolation.ts",
-    "src/brand/client.ts",
-    "src/brand/mark.ts",
-    "src/brand/page.ts",
-    "src/brand/theme.ts",
-    "src/brand/png.ts",
-    "src/rum-build.ts",
-    "src/site.ts",
-    "src/rum-config.ts",
-    "src/rum-runtime.ts",
-    "src/rum-sampler.ts",
-    "src/rum-compile-vitals.ts",
-    "src/site-stamp.ts",
-];
+import { root, type ShallotIdentity, SITE_BUILD_INPUTS } from "./site";
 
 /** Immutable service version from the installed Shallot content and exact site build inputs. */
 export function applicationBuildId(shallot: ShallotIdentity, siteRoot = root): string {
